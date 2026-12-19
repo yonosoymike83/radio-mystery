@@ -552,26 +552,6 @@ knob.addEventListener("keydown", e => {
 
 
 // =====================================
-// SELECCIÓN DIRECTA SOBRE EL DIAL
-// =====================================
-
-$("scale").addEventListener("pointerdown", e => {
-  const rect = $("scale").getBoundingClientRect();
-
-  const pct = clamp(
-    (e.clientX - rect.left) / rect.width,
-    0,
-    1
-  );
-
-  setFrequency(
-    config.minFrequency +
-    pct * (config.maxFrequency - config.minFrequency)
-  );
-});
-
-
-// =====================================
 // BOTONES
 // =====================================
 
