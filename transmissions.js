@@ -10,7 +10,7 @@ window.MYSTERY_CONFIG = {
 
     {
       id: "01",
-      title: "TRANSMISSION 1",
+      title: "Transmission 01",
       enabled: true,
 
       minFrequency: 88.0,
@@ -55,7 +55,7 @@ window.MYSTERY_CONFIG = {
 
     {
       id: "02",
-      title: "TRANSMISSION 2",
+      title: "Transmission 02",
       enabled: false,
       stations: []
     },
@@ -66,7 +66,7 @@ window.MYSTERY_CONFIG = {
 
     {
       id: "03",
-      title: "TRANSMISSION 3",
+      title: "Transmission 03",
       enabled: false,
       stations: []
     }
