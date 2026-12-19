@@ -244,10 +244,12 @@ function updateStationAudio() {
   if (station && q > 0.02) {
     selectStation(station);
 
+    // Voz más baja para dificultar la comprensión
+
     voiceGain.gain.setTargetAtTime(
-      q * 0.95,
+      q * 0.22,
       t,
-      0.08
+      0.12
     );
 
     if (voice.paused) {
@@ -403,10 +405,12 @@ function updateSoundAndUI() {
   if (audioContext) {
     const t = audioContext.currentTime;
 
+    // Más ruido de fondo y menos diferencia entre señal fuerte y débil
+
     noiseGain.gain.setTargetAtTime(
-      0.19 - q * 0.12,
+      0.28 - q * 0.06,
       t,
-      0.06
+      0.08
     );
 
     filter.frequency.setTargetAtTime(
@@ -495,8 +499,10 @@ knob.addEventListener("pointermove", e => {
 
   lastAngle = currentAngle;
 
+  // Ruleta tres veces más lenta
+
   const sensitivity =
-    (config.maxFrequency - config.minFrequency) / 270;
+    (config.maxFrequency - config.minFrequency) / 810;
 
   setFrequency(
     frequency + delta * sensitivity
