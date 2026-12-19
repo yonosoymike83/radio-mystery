@@ -2,21 +2,44 @@
 const $ = id => document.getElementById(id);
 
 // =====================================
-// CONFIGURACIÓN GENERAL
+// TRANSMISIÓN SELECCIONADA
 // =====================================
 
 const params = new URLSearchParams(location.search);
+const selectedId = params.get("id") || "01";
+
+const allTransmissions =
+  window.MYSTERY_CONFIG?.transmissions || [];
+
+const transmission =
+  allTransmissions.find(item => item.id === selectedId)
+  || allTransmissions.find(item => item.enabled !== false)
+  || {};
+
+if (!transmission.stations?.length) {
+  console.error("Esta transmisión no tiene emisoras configuradas.");
+}
 
 const config = {
-  minFrequency: window.MYSTERY_CONFIG?.minFrequency ?? 88.0,
-  maxFrequency: window.MYSTERY_CONFIG?.maxFrequency ?? 108.0,
-  startFrequency: window.MYSTERY_CONFIG?.startFrequency ?? 94.0,
-  tolerance: 0.035,
-  signalRange: 0.85
+  minFrequency: transmission.minFrequency ?? 88.0,
+  maxFrequency: transmission.maxFrequency ?? 108.0,
+  startFrequency: transmission.startFrequency ?? 94.0,
+  tolerance: transmission.tolerance ?? 0.035,
+  signalRange: transmission.signalRange ?? 0.85
 };
 
-const transmissions =
-  window.MYSTERY_CONFIG?.transmissions || [];
+const stations = (transmission.stations || []).map(station => ({
+  ...station,
+  frequency: Number(station.frequency)
+}));
+
+document.title =
+  `${window.MYSTERY_CONFIG?.title || "Mystery Radio Cache"} · ${transmission.title || ""}`;
+
+
+// =====================================
+// VARIABLES
+// =====================================
 
 let frequency = config.startFrequency;
 let powered = false;
@@ -26,35 +49,21 @@ let noiseSource;
 let noiseGain;
 let filter;
 
+let voiceSource;
+let voiceGain;
+
+let currentStationId = null;
 let raf = null;
 
-// =====================================
-// CREAR EMISORAS
-// =====================================
-
-const stations = transmissions.map(item => ({
-  ...item,
-  frequency: Number(item.frequency),
-  element: null,
-  source: null,
-  gain: null,
-  playing: false
-}));
-
-document.title =
-  window.MYSTERY_CONFIG?.title || "Mystery Radio Cache";
-
-if (!stations.length) {
-  console.error("No hay emisoras configuradas en transmissions.js");
-}
+const voice = $("voiceAudio");
 
 
 // =====================================
 // UTILIDADES
 // =====================================
 
-function clamp(v, a, b) {
-  return Math.max(a, Math.min(b, v));
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
 }
 
 function distanceTo(station) {
@@ -70,8 +79,6 @@ function quality(station) {
     1.65
   );
 }
-
-// Devuelve la emisora con mejor recepción.
 
 function getBestStation() {
 
@@ -183,31 +190,87 @@ function initAudio() {
 
   noiseSource.start();
 
-  // Un reproductor independiente para cada emisora
+  // Un único reproductor para todas las emisoras
 
-  stations.forEach(station => {
+  voice.loop = true;
+  voice.preload = "auto";
 
-    const audio = new Audio();
+  voiceSource =
+    audioContext.createMediaElementSource(voice);
 
-    audio.src = station.audio;
-    audio.loop = true;
-    audio.preload = "auto";
-    audio.playsInline = true;
+  voiceGain = audioContext.createGain();
+  voiceGain.gain.value = 0;
 
-    const source =
-      audioContext.createMediaElementSource(audio);
+  voiceSource
+    .connect(voiceGain)
+    .connect(audioContext.destination);
+}
 
-    const gain = audioContext.createGain();
-    gain.gain.value = 0;
 
-    source
-      .connect(gain)
-      .connect(audioContext.destination);
+// =====================================
+// CAMBIAR DE EMISORA
+// =====================================
 
-    station.element = audio;
-    station.source = source;
-    station.gain = gain;
+function selectStation(station) {
+
+  if (!station || !voice) return;
+
+  if (currentStationId === station.id) return;
+
+  currentStationId = station.id;
+
+  voice.pause();
+
+  voice.src = station.audio;
+  voice.load();
+
+  voice.play().catch(error => {
+    console.warn(
+      "No se pudo reproducir la emisora:",
+      station.audio,
+      error
+    );
   });
+}
+
+
+// =====================================
+// CONTROL DE REPRODUCCIÓN
+// =====================================
+
+function updateStationAudio() {
+
+  if (!audioContext || !powered) return;
+
+  const station = getBestStation();
+
+  const q = station ? quality(station) : 0;
+  const t = audioContext.currentTime;
+
+  if (station && q > 0.02) {
+
+    selectStation(station);
+
+    voiceGain.gain.setTargetAtTime(
+      q * 0.95,
+      t,
+      0.08
+    );
+
+    if (voice.paused) {
+      voice.play().catch(() => {});
+    }
+
+  } else {
+
+    voiceGain.gain.setTargetAtTime(
+      0,
+      t,
+      0.08
+    );
+
+    voice.pause();
+  }
 }
 
 
@@ -261,17 +324,13 @@ function powerOff() {
       0.08
     );
 
-    stations.forEach(station => {
+    voiceGain.gain.setTargetAtTime(
+      0,
+      t,
+      0.08
+    );
 
-      station.gain.gain.setTargetAtTime(
-        0,
-        t,
-        0.08
-      );
-
-      station.element.pause();
-      station.playing = false;
-    });
+    voice.pause();
   }
 
   $("powerLed").parentElement.classList.remove("on");
@@ -294,48 +353,6 @@ function powerOff() {
     cancelAnimationFrame(raf);
     raf = null;
   }
-}
-
-
-// =====================================
-// CONTROL DE REPRODUCCIÓN
-// =====================================
-
-function updateStationAudio() {
-
-  if (!audioContext || !powered) return;
-
-  const t = audioContext.currentTime;
-
-  stations.forEach(station => {
-
-    const q = quality(station);
-
-    station.gain.gain.setTargetAtTime(
-      q * 0.95,
-      t,
-      0.08
-    );
-
-    if (q > 0.02 && !station.playing) {
-
-      station.playing = true;
-
-      station.element.play().catch(error => {
-        station.playing = false;
-        console.warn(
-          "Error reproduciendo:",
-          station.audio,
-          error
-        );
-      });
-
-    } else if (q <= 0.02 && station.playing) {
-
-      station.playing = false;
-      station.element.pause();
-    }
-  });
 }
 
 
