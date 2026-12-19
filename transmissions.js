@@ -26,7 +26,7 @@ window.MYSTERY_CONFIG = {
           id: "north",
           title: "NORTH",
           frequency: 92.4,
-          audio: "assets/north.mp2",
+          audio: "assets/north.mp3",
           type: "coordinate"
         },
 
