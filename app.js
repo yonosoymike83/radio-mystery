@@ -1,23 +1,22 @@
 
 const $ = id => document.getElementById(id);
 
-const params = new URLSearchParams(location.search);
-const selectedId = params.get("id") || "01";
+// =====================================
+// CONFIGURACIÓN GENERAL
+// =====================================
 
-const selectedTransmission =
-  (window.MYSTERY_CONFIG?.transmissions || [])
-    .find(item => item.id === selectedId)
-  || (window.MYSTERY_CONFIG?.transmissions || [])[0]
-  || {};
+const params = new URLSearchParams(location.search);
 
 const config = {
-  minFrequency: 88.0,
-  maxFrequency: 108.0,
-  startFrequency: selectedTransmission.startFrequency ?? 94.0,
-  targetFrequency: selectedTransmission.targetFrequency ?? 96.7,
-  tolerance: selectedTransmission.tolerance ?? 0.035,
-  voiceFile: selectedTransmission.audio || "assets/transmission-01.mp3"
+  minFrequency: window.MYSTERY_CONFIG?.minFrequency ?? 88.0,
+  maxFrequency: window.MYSTERY_CONFIG?.maxFrequency ?? 108.0,
+  startFrequency: window.MYSTERY_CONFIG?.startFrequency ?? 94.0,
+  tolerance: 0.035,
+  signalRange: 0.85
 };
+
+const transmissions =
+  window.MYSTERY_CONFIG?.transmissions || [];
 
 let frequency = config.startFrequency;
 let powered = false;
@@ -26,18 +25,28 @@ let audioContext;
 let noiseSource;
 let noiseGain;
 let filter;
-let voiceGain;
-let voiceSource;
 
-let voiceStarted = false;
 let raf = null;
 
-const voice = $("voiceAudio");
+// =====================================
+// CREAR EMISORAS
+// =====================================
 
-voice.src = config.voiceFile;
+const stations = transmissions.map(item => ({
+  ...item,
+  frequency: Number(item.frequency),
+  element: null,
+  source: null,
+  gain: null,
+  playing: false
+}));
 
 document.title =
-  `Mystery Radio Cache · ${selectedTransmission.title || "Transmission"}`;
+  window.MYSTERY_CONFIG?.title || "Mystery Radio Cache";
+
+if (!stations.length) {
+  console.error("No hay emisoras configuradas en transmissions.js");
+}
 
 
 // =====================================
@@ -48,15 +57,38 @@ function clamp(v, a, b) {
   return Math.max(a, Math.min(b, v));
 }
 
-function distance() {
-  return Math.abs(frequency - config.targetFrequency);
+function distanceTo(station) {
+  return Math.abs(frequency - station.frequency);
 }
 
-function quality() {
+function quality(station) {
   return Math.pow(
-    Math.max(0, 1 - distance() / 0.85),
+    Math.max(
+      0,
+      1 - distanceTo(station) / config.signalRange
+    ),
     1.65
   );
+}
+
+// Devuelve la emisora con mejor recepción.
+
+function getBestStation() {
+
+  let best = null;
+  let bestQuality = 0;
+
+  stations.forEach(station => {
+
+    const q = quality(station);
+
+    if (q > bestQuality) {
+      bestQuality = q;
+      best = station;
+    }
+  });
+
+  return best;
 }
 
 
@@ -84,7 +116,6 @@ function setFrequency(value) {
   $("frequencyLabel").textContent =
     frequency.toFixed(1) + " MHz";
 
-  // Rotación visual del mando
   $("knob").style.transform =
     `rotate(${pct * 270 - 135}deg)`;
 
@@ -98,7 +129,7 @@ function setFrequency(value) {
 
 
 // =====================================
-// AUDIO
+// INICIALIZAR AUDIO
 // =====================================
 
 function initAudio() {
@@ -116,6 +147,8 @@ function initAudio() {
   }
 
   audioContext = new AC();
+
+  // Ruido blanco
 
   const bufferSize = 2 * audioContext.sampleRate;
 
@@ -148,23 +181,33 @@ function initAudio() {
     .connect(noiseGain)
     .connect(audioContext.destination);
 
-  voiceGain = audioContext.createGain();
-  voiceGain.gain.value = 0;
+  noiseSource.start();
 
-  try {
+  // Un reproductor independiente para cada emisora
 
-    voiceSource =
-      audioContext.createMediaElementSource(voice);
+  stations.forEach(station => {
 
-    voiceSource
-      .connect(voiceGain)
+    const audio = new Audio();
+
+    audio.src = station.audio;
+    audio.loop = true;
+    audio.preload = "auto";
+    audio.playsInline = true;
+
+    const source =
+      audioContext.createMediaElementSource(audio);
+
+    const gain = audioContext.createGain();
+    gain.gain.value = 0;
+
+    source
+      .connect(gain)
       .connect(audioContext.destination);
 
-  } catch (e) {
-    console.warn("No se pudo conectar el audio de voz", e);
-  }
-
-  noiseSource.start();
+    station.element = audio;
+    station.source = source;
+    station.gain = gain;
+  });
 }
 
 
@@ -194,14 +237,6 @@ async function powerOn() {
     0.08
   );
 
-  voiceStarted = false;
-
-  try {
-    voice.currentTime = 0;
-    await voice.play();
-    voice.pause();
-  } catch (e) {}
-
   updateSoundAndUI();
 
   startAnimation();
@@ -218,21 +253,26 @@ function powerOff() {
 
   if (audioContext) {
 
+    const t = audioContext.currentTime;
+
     noiseGain.gain.setTargetAtTime(
       0,
-      audioContext.currentTime,
+      t,
       0.08
     );
 
-    voiceGain.gain.setTargetAtTime(
-      0,
-      audioContext.currentTime,
-      0.08
-    );
+    stations.forEach(station => {
+
+      station.gain.gain.setTargetAtTime(
+        0,
+        t,
+        0.08
+      );
+
+      station.element.pause();
+      station.playing = false;
+    });
   }
-
-  voice.pause();
-  voiceStarted = false;
 
   $("powerLed").parentElement.classList.remove("on");
   $("powerLed").style.background = "#51595d";
@@ -258,13 +298,60 @@ function powerOff() {
 
 
 // =====================================
+// CONTROL DE REPRODUCCIÓN
+// =====================================
+
+function updateStationAudio() {
+
+  if (!audioContext || !powered) return;
+
+  const t = audioContext.currentTime;
+
+  stations.forEach(station => {
+
+    const q = quality(station);
+
+    station.gain.gain.setTargetAtTime(
+      q * 0.95,
+      t,
+      0.08
+    );
+
+    if (q > 0.02 && !station.playing) {
+
+      station.playing = true;
+
+      station.element.play().catch(error => {
+        station.playing = false;
+        console.warn(
+          "Error reproduciendo:",
+          station.audio,
+          error
+        );
+      });
+
+    } else if (q <= 0.02 && station.playing) {
+
+      station.playing = false;
+      station.element.pause();
+    }
+  });
+}
+
+
+// =====================================
 // ACTUALIZAR SEÑAL Y AUDIO
 // =====================================
 
 function updateSoundAndUI() {
 
-  const q = quality();
-  const near = distance();
+  const station = getBestStation();
+
+  const q = station ? quality(station) : 0;
+
+  const near = station
+    ? distanceTo(station)
+    : Infinity;
 
   const level = Math.round(q * 8);
 
@@ -352,24 +439,7 @@ function updateSoundAndUI() {
       0.08
     );
 
-    voiceGain.gain.setTargetAtTime(
-      q * 0.95,
-      t,
-      0.08
-    );
-  }
-
-  if (q > 0.02 && !voiceStarted) {
-
-    voiceStarted = true;
-    voice.currentTime = 0;
-
-    voice.play().catch(() => {});
-
-  } else if (q <= 0.02 && voiceStarted) {
-
-    voice.pause();
-    voiceStarted = false;
+    updateStationAudio();
   }
 }
 
@@ -419,9 +489,6 @@ function getPointerAngle(e) {
   return Math.atan2(dy, dx) * 180 / Math.PI;
 }
 
-
-// Evitar saltos al cruzar -180 / 180 grados
-
 function normalizeAngle(angle) {
 
   while (angle > 180) angle -= 360;
@@ -430,18 +497,15 @@ function normalizeAngle(angle) {
   return angle;
 }
 
-
 knob.addEventListener("pointerdown", e => {
 
   e.preventDefault();
 
   dragging = true;
-
   lastAngle = getPointerAngle(e);
 
   knob.setPointerCapture(e.pointerId);
 });
-
 
 knob.addEventListener("pointermove", e => {
 
@@ -455,9 +519,6 @@ knob.addEventListener("pointermove", e => {
 
   lastAngle = currentAngle;
 
-  // Sensibilidad del mando:
-  // 270 grados equivalen a toda la banda FM.
-
   const sensitivity =
     (config.maxFrequency - config.minFrequency) / 270;
 
@@ -465,7 +526,6 @@ knob.addEventListener("pointermove", e => {
     frequency + delta * sensitivity
   );
 });
-
 
 function stopDragging() {
   dragging = false;
