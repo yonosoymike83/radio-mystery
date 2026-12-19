@@ -81,12 +81,10 @@ function quality(station) {
 }
 
 function getBestStation() {
-
   let best = null;
   let bestQuality = 0;
 
   stations.forEach(station => {
-
     const q = quality(station);
 
     if (q > bestQuality) {
@@ -104,7 +102,6 @@ function getBestStation() {
 // =====================================
 
 function setFrequency(value) {
-
   frequency = clamp(
     value,
     config.minFrequency,
@@ -140,7 +137,6 @@ function setFrequency(value) {
 // =====================================
 
 function initAudio() {
-
   if (audioContext) return;
 
   const AC =
@@ -212,7 +208,6 @@ function initAudio() {
 // =====================================
 
 function selectStation(station) {
-
   if (!station || !voice) return;
 
   if (currentStationId === station.id) return;
@@ -239,7 +234,6 @@ function selectStation(station) {
 // =====================================
 
 function updateStationAudio() {
-
   if (!audioContext || !powered) return;
 
   const station = getBestStation();
@@ -248,7 +242,6 @@ function updateStationAudio() {
   const t = audioContext.currentTime;
 
   if (station && q > 0.02) {
-
     selectStation(station);
 
     voiceGain.gain.setTargetAtTime(
@@ -262,7 +255,6 @@ function updateStationAudio() {
     }
 
   } else {
-
     voiceGain.gain.setTargetAtTime(
       0,
       t,
@@ -279,7 +271,6 @@ function updateStationAudio() {
 // =====================================
 
 async function powerOn() {
-
   initAudio();
 
   if (!audioContext) return;
@@ -311,11 +302,9 @@ async function powerOn() {
 // =====================================
 
 function powerOff() {
-
   powered = false;
 
   if (audioContext) {
-
     const t = audioContext.currentTime;
 
     noiseGain.gain.setTargetAtTime(
@@ -340,7 +329,6 @@ function powerOff() {
   $("powerButtonText").textContent = "ENCENDER RADIO";
 
   $("feedback").textContent = "Radio apagada.";
-  $("transmission").hidden = true;
 
   $("signalCaption").textContent = "NO SIGNAL";
   $("meterFill").style.width = "0%";
@@ -361,19 +349,13 @@ function powerOff() {
 // =====================================
 
 function updateSoundAndUI() {
-
   const station = getBestStation();
 
   const q = station ? quality(station) : 0;
 
-  const near = station
-    ? distanceTo(station)
-    : Infinity;
-
   const level = Math.round(q * 8);
 
   [...$("signalBars").children].forEach((bar, i) => {
-
     bar.style.background =
       i < level
         ? (q > 0.92 ? "#79c98b" : "#d9a34d")
@@ -405,37 +387,20 @@ function updateSoundAndUI() {
     return;
   }
 
-  if (near < config.tolerance) {
-
+  if (q > 0.6) {
     $("feedback").textContent =
-      "¡Frecuencia encontrada! Mantén la sintonización.";
-
-    $("transmission").hidden = false;
-
-  } else if (q > 0.6) {
-
-    $("feedback").textContent =
-      "Estás muy cerca… afina lentamente la sintonización.";
-
-    $("transmission").hidden = true;
+      "Señal fuerte. Mantén la sintonización.";
 
   } else if (q > 0.12) {
-
     $("feedback").textContent =
-      "Señal débil. La voz aparece entre las interferencias.";
-
-    $("transmission").hidden = true;
+      "Señal débil. Afina lentamente la sintonización.";
 
   } else {
-
     $("feedback").textContent =
       "Buscando emisora… gira lentamente el dial.";
-
-    $("transmission").hidden = true;
   }
 
   if (audioContext) {
-
     const t = audioContext.currentTime;
 
     noiseGain.gain.setTargetAtTime(
@@ -466,9 +431,7 @@ function updateSoundAndUI() {
 // =====================================
 
 function startAnimation() {
-
   const tick = () => {
-
     if (!powered) return;
 
     updateSoundAndUI();
@@ -494,7 +457,6 @@ let lastAngle = 0;
 const knob = $("knob");
 
 function getPointerAngle(e) {
-
   const rect = knob.getBoundingClientRect();
 
   const centerX = rect.left + rect.width / 2;
@@ -507,7 +469,6 @@ function getPointerAngle(e) {
 }
 
 function normalizeAngle(angle) {
-
   while (angle > 180) angle -= 360;
   while (angle < -180) angle += 360;
 
@@ -515,7 +476,6 @@ function normalizeAngle(angle) {
 }
 
 knob.addEventListener("pointerdown", e => {
-
   e.preventDefault();
 
   dragging = true;
@@ -525,7 +485,6 @@ knob.addEventListener("pointerdown", e => {
 });
 
 knob.addEventListener("pointermove", e => {
-
   if (!dragging) return;
 
   const currentAngle = getPointerAngle(e);
@@ -558,7 +517,6 @@ knob.addEventListener("lostpointercapture", stopDragging);
 // =====================================
 
 knob.addEventListener("keydown", e => {
-
   if (
     e.key === "ArrowRight" ||
     e.key === "ArrowUp"
@@ -592,7 +550,6 @@ knob.addEventListener("keydown", e => {
 // =====================================
 
 $("scale").addEventListener("pointerdown", e => {
-
   const rect = $("scale").getBoundingClientRect();
 
   const pct = clamp(
